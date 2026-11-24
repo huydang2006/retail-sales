@@ -1,0 +1,19 @@
+# Core data analysis
+pandas
+numpy
+scikit-learn
+
+# Forecasting models
+statsmodels
+lightgbm
+torch
+chronos-forecasting
+
+# Visualisation
+matplotlib
+seaborn
+
+# Data access and notebooks
+kaggle
+jupyter
+ipykernel
