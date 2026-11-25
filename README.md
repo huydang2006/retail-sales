@@ -40,6 +40,8 @@ Raw files are not stored here because the Kaggle dataset is licensed and may be 
 2. Create a Kaggle API token and place `kaggle.json` in `~/.kaggle/` (Windows: `C:\Users\<you>\.kaggle\`).
 3. Run `python src/00_download_data.py`.
 
+The downloader skips the download when all six required CSVs are already in `data/raw/`. Otherwise, it downloads and extracts the competition files using the Kaggle CLI. The EDA notebook also checks for these files and runs the downloader when any are missing.
+
 Manual download must place these files in `data/raw/`:
 
 `train.csv`, `test.csv`, `stores.csv`, `oil.csv`, `holidays_events.csv`, `transactions.csv`
@@ -62,12 +64,16 @@ The layout below is the intended final structure.
 │   └── 04_results.ipynb
 ├── src/
 │   ├── 00_download_data.py
+│   ├── experiment_config.py
 │   ├── data_prep.py
 │   ├── models_arima.py
 │   ├── models_lgbm.py
 │   ├── models_chronos.py
 │   ├── evaluate.py
 │   └── plots.py
+├── tests/
+│   ├── test_evaluate.py
+│   └── test_experiment_config.py
 ├── results/
 │   ├── metrics/
 │   └── figures/
@@ -79,7 +85,7 @@ The layout below is the intended final structure.
 
 ### Environment
 
-Python 3.10 or newer is recommended.
+The pinned environment targets Python 3.13.5.
 
 ```powershell
 git clone https://github.com/huydang2006/retail-sales.git
@@ -87,9 +93,10 @@ cd retail-sales
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
 ```
 
-Expected dependencies include pandas, NumPy, Matplotlib, seaborn, statsmodels, LightGBM, scikit-learn, PyTorch, Chronos, Kaggle and Jupyter. Exact versions must be pinned before final results.
+`requirements.txt` pins the direct and transitive dependencies for the Python 3.13.5 environment.
 
 Chronos weights download on first use. GPU acceleration is optional.
 
@@ -109,14 +116,14 @@ Open notebooks `01` through `04` in order to inspect and regenerate the analysis
 ## 5. Method
 
 1. Merge sales with dates, promotions, holidays, oil prices and store metadata.
-2. Aggregate to the selected store × product-family series level.
-3. Handle missing dates and zero-sales periods explicitly.
-4. Use rolling-origin validation for 7-, 14- and 28-day horizons.
+2. Compare 378 store-family series across five core families (`GROCERY I`, `BEVERAGES`, `PRODUCE`, `CLEANING`, `DAIRY`) and two sparsity stress cases (`HOME CARE`, `SCHOOL AND OFFICE SUPPLIES`).
+3. Use 12 expanding-window origins spaced 28 days apart, from 2016-10-11 through 2017-08-15. Each origin forecasts 28 days; score nested 7-, 14- and 28-day horizons.
+4. Treat the four fully absent Christmas dates as structural zero-sales closure days in the main analysis, and report a sensitivity score excluding those dates.
 5. Fit ARIMA per series, train LightGBM globally, and run Chronos in zero-shot mode.
-6. Compare MAE, RMSE and MASE on identical series and forecast origins.
+6. Compute MAE, RMSE and one-step-naive MASE per series, then macro-average across series. A zero MASE scale is undefined: retain that series for MAE/RMSE, omit it only from MASE, and report the valid-series count.
 7. Analyse errors by horizon, holiday, promotion and sales sparsity.
 
-The final README must record the exact series subset, validation dates, Chronos checkpoint, ARIMA order-selection rule, LightGBM hyperparameters and seed.
+The Chronos checkpoint, ARIMA order-selection rule, LightGBM hyperparameters and seed remain to be fixed.
 
 ## 6. Assumption and quality checks
 
