@@ -5,7 +5,7 @@ import pandas as pd
 from lightgbm import LGBMRegressor
 
 from src.data_prep import load_processed_panel, save_forecasts, split_origin_window
-from src.experiment_config import (
+from src.config import (
     HORIZONS,
     LGBM_LAG_DAYS,
     LGBM_PARAMETERS,
