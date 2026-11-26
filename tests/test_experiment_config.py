@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, timedelta
 
-from src.experiment_config import (
+from src.config import (
     ARIMA_D_ORDERS,
     ARIMA_P_ORDERS,
     ARIMA_Q_ORDERS,
