@@ -12,7 +12,7 @@ from joblib import Parallel, delayed, parallel_config
 from statsmodels.tsa.arima.model import ARIMA
 
 from src.data_prep import load_processed_panel, save_forecasts, split_origin_window
-from src.experiment_config import (
+from src.config import (
     ARIMA_D_ORDERS,
     ARIMA_P_ORDERS,
     ARIMA_Q_ORDERS,
