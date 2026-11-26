@@ -64,12 +64,14 @@ The layout below is the intended final structure.
 │   └── 04_results.ipynb
 ├── src/
 │   ├── 00_download_data.py
-│   ├── experiment_config.py
+│   ├── config.py
 │   ├── data_check.py
 │   ├── data_prep.py
-│   ├── models_arima.py
-│   ├── models_lgbm.py
-│   ├── models_chronos.py
+│   ├── models/
+│   │   ├── README.md
+│   │   ├── models_arima.py
+│   │   ├── models_lgbm.py
+│   │   └── models_chronos.py
 │   ├── evaluate.py
 │   └── plots.py
 ├── tests/
@@ -112,6 +114,18 @@ Chronos weights download on first use. GPU acceleration is optional.
 
 Forecasts and origin metadata are saved under `results/forecasts/`. The underlying `src/` modules are reusable notebook support; running them directly is optional. Notebook `04_results.ipynb` is reserved for metric evaluation and result plots, which remain pending.
 
+### Saved model runs
+
+The three model runs are complete. Each saved forecast file contains 127,008 rows: 378 store-family series × 12 origins × 28 forecast days.
+
+| Model | Status | Runtime (seconds) | Forecast file |
+| --- | --- | ---: | --- |
+| ARIMA | completed | 422.872 | `results/forecasts/arima_forecasts.csv` |
+| LightGBM | completed | 60.388 | `results/forecasts/lightgbm_forecasts.csv` |
+| Chronos | completed | 3265.491 | `results/forecasts/chronos_forecasts.csv` |
+
+These values are recorded in `results/metrics/model_runtimes.csv`. The experiment settings are defined in `src/config.py`; the environment lock is `requirements.txt`. The runtime record does not include an execution timestamp or a snapshot of the Python/package environment actually used.
+
 ## 5. Method
 
 1. Prepare daily store-family sales with store metadata, promotions and applicable holiday flags.
@@ -119,7 +133,7 @@ Forecasts and origin metadata are saved under `results/forecasts/`. The underlyi
 3. Use 12 expanding-window origins spaced 28 days apart, from 2016-09-13 through 2017-07-18. Each origin forecasts 28 days; score nested 7-, 14- and 28-day horizons. The final horizon ends on the last labelled training date, 2017-08-15.
 4. Treat the four fully absent Christmas dates as structural zero-sales closure days in the main analysis, and report a sensitivity score excluding those dates.
 5. Run `amazon/chronos-t5-small` zero-shot with a 512-day context and 20 forecast samples; use the sample median as the point forecast.
-6. Select each ARIMA order using training-only AIC over p,q = 0..2 and d = 0..1, without seasonal terms.
+6. For each series, select an ARIMA order once using training-only AIC at the earliest validation origin over p,q = 0..2 and d = 0..1, without seasonal terms. Refit that order at each origin; rerun order selection only if the origin's fit fails or does not converge.
 7. Train a global LightGBM one-step model and recursively forecast 28 days. Use lags 1, 7, 14, 28 and 365; shifted rolling means over 7 and 28 days; calendar, store and family features; and known-future promotion and holiday indicators. Do not use future oil prices or transactions.
 8. Use random seed 42. Retain all 378 series, do not winsorize actual sales, and clamp negative forecasts to zero. Define sparsity quartiles using zero-sales rates observed through the first validation origin.
 9. Compute MAE, RMSE and one-step-naive MASE per series, then macro-average across series. A zero MASE scale is undefined: retain that series for MAE/RMSE, omit it only from MASE, and report the valid-series count.
@@ -132,14 +146,14 @@ The settings above are fixed for the initial comparison; no model hyperparameter
 - Each origin trains only on observations dated on or before that origin.
 - LightGBM lag and rolling features are shifted so the target day's sales cannot enter its predictors. Recursive predictions, not actual validation sales, supply future lags.
 - Promotions and holiday flags are used only because they are known for future dates. Oil prices and transactions are excluded because they are not known at forecast time.
-- ARIMA order selection uses AIC on that fold's training data only. Chronos is not fine-tuned.
+- ARIMA's initial order search uses only the earliest origin's training data; each origin's fit uses only that origin's training history. Order selection is repeated at an origin only after a fit failure or non-convergence. Chronos is not fine-tuned.
 - Keep all series and actual sales values; do not winsorize. Clip negative point forecasts at zero.
 - Review residual distributions and forecast traces, then compare errors by horizon, holiday, promotion, family, and pre-validation sparsity quartile. Report the Christmas-date sensitivity separately.
 - Public Kaggle test labels are unavailable; final accuracy uses rolling validation.
 
 ## 7. Results
 
-Pending experiment results.
+Forecast runs are complete; accuracy evaluation and result visuals are pending.
 
 Required outputs:
 
