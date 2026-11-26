@@ -38,9 +38,9 @@ Raw files are not stored here because the Kaggle dataset is licensed and may be 
 
 1. Create a Kaggle account and accept the competition rules.
 2. Create a Kaggle API token and place `kaggle.json` in `~/.kaggle/` (Windows: `C:\Users\<you>\.kaggle\`).
-3. Run `python src/00_download_data.py`.
+3. Open notebooks `01` through `03` in Jupyter or VS Code and run their cells in order. Notebooks `01` through `03` check for all six source files and start the Kaggle downloader if any are missing.
 
-The downloader skips the download when all six required CSVs are already in `data/raw/`. Otherwise, it downloads and extracts the competition files using the Kaggle CLI. The EDA notebook also checks for these files and runs the downloader when any are missing.
+The downloader skips the download when all six required CSVs are already in `data/raw/`. Otherwise, it downloads and extracts the competition files using the Kaggle CLI. Kaggle credentials and accepted competition rules are required if files need downloading.
 
 Manual download must place these files in `data/raw/`:
 
@@ -65,6 +65,7 @@ The layout below is the intended final structure.
 ├── src/
 │   ├── 00_download_data.py
 │   ├── experiment_config.py
+│   ├── data_check.py
 │   ├── data_prep.py
 │   ├── models_arima.py
 │   ├── models_lgbm.py
@@ -73,9 +74,12 @@ The layout below is the intended final structure.
 │   └── plots.py
 ├── tests/
 │   ├── test_evaluate.py
-│   └── test_experiment_config.py
+│   ├── test_experiment_config.py
+│   ├── test_data_prep.py
+│   └── test_models.py
 ├── results/
 │   ├── metrics/
+│   ├── forecasts/
 │   └── figures/
 ├── paper/
 └── slides/
@@ -100,38 +104,37 @@ python -m unittest discover -s tests -v
 
 Chronos weights download on first use. GPU acceleration is optional.
 
-### Pipeline
+### Notebook-first workflow
 
-```powershell
-python src/00_download_data.py
-python src/data_prep.py
-python src/models_arima.py
-python src/models_lgbm.py
-python src/models_chronos.py
-python src/evaluate.py
-```
+1. Run `01_eda.ipynb` to profile the source data.
+2. Run `02_technique_explained.ipynb` to inspect data-derived counts and the configured methods.
+3. Run `03_models.ipynb` to prepare the common panel and run ARIMA, LightGBM, and Chronos. It reports and saves each model's runtime to `results/metrics/model_runtimes.csv`.
 
-Open notebooks `01` through `04` in order to inspect and regenerate the analysis figures.
+Forecasts and origin metadata are saved under `results/forecasts/`. The underlying `src/` modules are reusable notebook support; running them directly is optional. Notebook `04_results.ipynb` is reserved for metric evaluation and result plots, which remain pending.
 
 ## 5. Method
 
-1. Merge sales with dates, promotions, holidays, oil prices and store metadata.
+1. Prepare daily store-family sales with store metadata, promotions and applicable holiday flags.
 2. Compare 378 store-family series across five core families (`GROCERY I`, `BEVERAGES`, `PRODUCE`, `CLEANING`, `DAIRY`) and two sparsity stress cases (`HOME CARE`, `SCHOOL AND OFFICE SUPPLIES`).
-3. Use 12 expanding-window origins spaced 28 days apart, from 2016-10-11 through 2017-08-15. Each origin forecasts 28 days; score nested 7-, 14- and 28-day horizons.
+3. Use 12 expanding-window origins spaced 28 days apart, from 2016-09-13 through 2017-07-18. Each origin forecasts 28 days; score nested 7-, 14- and 28-day horizons. The final horizon ends on the last labelled training date, 2017-08-15.
 4. Treat the four fully absent Christmas dates as structural zero-sales closure days in the main analysis, and report a sensitivity score excluding those dates.
-5. Fit ARIMA per series, train LightGBM globally, and run Chronos in zero-shot mode.
-6. Compute MAE, RMSE and one-step-naive MASE per series, then macro-average across series. A zero MASE scale is undefined: retain that series for MAE/RMSE, omit it only from MASE, and report the valid-series count.
-7. Analyse errors by horizon, holiday, promotion and sales sparsity.
+5. Run `amazon/chronos-t5-small` zero-shot with a 512-day context and 20 forecast samples; use the sample median as the point forecast.
+6. Select each ARIMA order using training-only AIC over p,q = 0..2 and d = 0..1, without seasonal terms.
+7. Train a global LightGBM one-step model and recursively forecast 28 days. Use lags 1, 7, 14, 28 and 365; shifted rolling means over 7 and 28 days; calendar, store and family features; and known-future promotion and holiday indicators. Do not use future oil prices or transactions.
+8. Use random seed 42. Retain all 378 series, do not winsorize actual sales, and clamp negative forecasts to zero. Define sparsity quartiles using zero-sales rates observed through the first validation origin.
+9. Compute MAE, RMSE and one-step-naive MASE per series, then macro-average across series. A zero MASE scale is undefined: retain that series for MAE/RMSE, omit it only from MASE, and report the valid-series count.
+10. Analyse errors by horizon, holiday, promotion and sales sparsity.
 
-The Chronos checkpoint, ARIMA order-selection rule, LightGBM hyperparameters and seed remain to be fixed.
+The settings above are fixed for the initial comparison; no model hyperparameter tuning is planned.
 
-## 6. Assumption and quality checks
+## 6. Leakage controls and diagnostics
 
-- No random data splitting or future information.
-- LightGBM features must be available at forecast time.
-- Every model uses the same series, windows and horizons.
-- Profile missing values, duplicate dates, outliers and sparse series.
-- Inspect forecast traces, residual distributions and subgroup error patterns.
+- Each origin trains only on observations dated on or before that origin.
+- LightGBM lag and rolling features are shifted so the target day's sales cannot enter its predictors. Recursive predictions, not actual validation sales, supply future lags.
+- Promotions and holiday flags are used only because they are known for future dates. Oil prices and transactions are excluded because they are not known at forecast time.
+- ARIMA order selection uses AIC on that fold's training data only. Chronos is not fine-tuned.
+- Keep all series and actual sales values; do not winsorize. Clip negative point forecasts at zero.
+- Review residual distributions and forecast traces, then compare errors by horizon, holiday, promotion, family, and pre-validation sparsity quartile. Report the Christmas-date sensitivity separately.
 - Public Kaggle test labels are unavailable; final accuracy uses rolling validation.
 
 ## 7. Results
