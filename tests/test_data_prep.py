@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 
 from src.data_prep import build_daily_panel, validate_forecasts
-from src.experiment_config import ROLLING_ORIGINS, SELECTED_FAMILIES
+from src.config import ROLLING_ORIGINS, SELECTED_FAMILIES
 
 
 def source_frames() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
