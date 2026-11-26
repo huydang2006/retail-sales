@@ -18,10 +18,12 @@ data/raw/*
 data/processed/*
 results/metrics/*
 results/figures/*
+results/forecasts/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !results/metrics/.gitkeep
 !results/figures/.gitkeep
+!results/forecasts/.gitkeep
 
 # Notebook-generated metadata
 .ipynb_checkpoints/
