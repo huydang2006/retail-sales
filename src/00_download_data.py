@@ -27,7 +27,7 @@ def download_data(data_dir: Path = DATA_DIR) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     missing = missing_source_files(data_dir)
     if not missing:
-        print(f"All required source files are already present in {data_dir}.")
+        print(f"All required source files are already present in data/raw.")
         return
 
     print(f"Missing {', '.join(missing)}; downloading competition data.")
@@ -50,7 +50,7 @@ def download_data(data_dir: Path = DATA_DIR) -> None:
     if missing:
         raise FileNotFoundError(
             f"Kaggle download finished, but required files are still missing from "
-            f"{data_dir}: {', '.join(missing)}."
+            f"data/raw: {', '.join(missing)}."
         )
     print(f"Downloaded all required source files to {data_dir}.")
 
