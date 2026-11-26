@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from src.experiment_config import (
+from src.config import (
     EXPECTED_SERIES_COUNT,
     HORIZONS,
     ROLLING_ORIGINS,
