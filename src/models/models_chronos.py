@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from src.data_prep import load_processed_panel, save_forecasts, split_origin_window
-from src.experiment_config import (
+from src.config import (
     CHRONOS_CHECKPOINT,
     CHRONOS_CONTEXT_LENGTH,
     CHRONOS_NUM_SAMPLES,
