@@ -153,14 +153,11 @@ The settings above are fixed for the initial comparison; no model hyperparameter
 
 ## 7. Results
 
-Forecast runs are complete. The evaluation and plotting workflow is implemented but its generated tables and figures still require review before results are reported.
+There is no universal winner. LightGBM has the lowest average MAE/RMSE at all horizons. After averaging errors across origins per series, LightGBM wins more unique-series MAE comparisons at 7 days; Chronos wins more at 14 and 28 days. LightGBM wins more unique-series RMSE comparisons at every horizon. The notebook computes and displays the counts and win rates by metric and horizon. MASE ranks ARIMA first and LightGBM much higher (2.19/2.21/2.38 versus 12.36/16.80/22.62). Since MASE normalizes each series by its training one-step-naive scale, report it alongside raw-unit metrics; 56 zero-scale windows are excluded, leaving 4,480 valid MASE windows per horizon.
 
-Required outputs:
+Subgroup MAE favors LightGBM for holiday and promoted rows; Chronos is better on non-promoted rows. LightGBM leads in sparsity quartiles Q1-Q3, while Chronos is better in the sparsest quartile at 14 and 28 days. The subgroup comparisons are descriptive, and raw MAE is scale-dependent.
 
-- MAE, RMSE and MASE table by model and horizon;
-- model comparison across 7, 14 and 28 days;
-- error comparison for holidays, promotions and sparse families;
-- representative actual-versus-forecast chart.
+Notebook `04_results.ipynb` reports the score table, closure-date sensitivity and paired comparisons. Its plotting code creates separate holiday, promotion and sparsity MAE figures, alongside the model-horizon comparison and a representative forecast trace. Re-run the notebook to regenerate and review the current tables and figures.
 
 ## 8. Limitations
 
