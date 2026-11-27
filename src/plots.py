@@ -33,19 +33,53 @@ def plot_model_horizons(metrics: pd.DataFrame) -> plt.Figure:
     return figure
 
 
-def plot_subgroups(metrics: pd.DataFrame) -> plt.Figure:
-    """Plot MAE across the predefined holiday, promotion, and sparsity groups."""
-    subgroups = list(metrics["subgroup"].drop_duplicates())
-    figure, axes = plt.subplots(1, len(subgroups), figsize=(5 * len(subgroups), 4), constrained_layout=True)
-    for axis, subgroup in zip(axes, subgroups):
-        subset = metrics.loc[metrics["subgroup"].eq(subgroup)]
-        for (model, group), values in subset.groupby(["model", "group"], observed=True):
+def plot_subgroup(metrics: pd.DataFrame, subgroup: str) -> plt.Figure:
+    """Plot grouped MAE across nested forecast horizons."""
+    subset = metrics.loc[metrics["subgroup"].eq(subgroup)]
+    group_order = {
+        "holiday": ("false", "true"),
+        "promotion": ("not_promoted", "promoted"),
+        "sparsity_quartile": ("q1", "q2", "q3", "q4"),
+    }
+    group_labels = {
+        "false": "No holiday",
+        "true": "Holiday",
+        "not_promoted": "Not promoted",
+        "promoted": "Promoted",
+        "q1": "Q1",
+        "q2": "Q2",
+        "q3": "Q3",
+        "q4": "Q4",
+    }
+    present_groups = set(subset["group"])
+    groups = [group for group in group_order[subgroup] if group in present_groups]
+    columns = min(2, len(groups))
+    rows = (len(groups) + columns - 1) // columns
+    figure, axes = plt.subplots(
+        rows,
+        columns,
+        figsize=(10, 3.5 * rows),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+        constrained_layout=True,
+    )
+    for axis, group in zip(axes.flat, groups):
+        group_values = subset.loc[subset["group"].eq(group)]
+        for model, values in group_values.groupby("model", observed=True):
             values = values.sort_values("horizon_days")
-            axis.plot(values["horizon_days"], values["mae"], marker="o", label=f"{model}: {group}")
-        axis.set_title(subgroup.replace("_", " ").title())
-        axis.set_xlabel("Forecast horizon day")
+            axis.plot(values["horizon_days"], values["mae"], marker="o", label=model)
+        count = int(
+            group_values.loc[group_values["horizon_days"].eq(28), "observation_count"].iloc[0]
+        )
+        axis.set_title(f"{group_labels[group]} (28-day n={count:,})")
+        axis.set_xticks((7, 14, 28))
+        axis.set_xlabel("Forecast horizon (days)")
         axis.set_ylabel("MAE")
-        axis.legend(fontsize="small")
+        axis.legend(title="Model", fontsize="small")
+    for axis in axes.flat[len(groups) :]:
+        axis.set_visible(False)
+    figure.suptitle(f"{subgroup.replace('_', ' ').title()} comparison")
     return figure
 
 
@@ -75,11 +109,14 @@ def plot_representative_trace(evaluated: pd.DataFrame) -> plt.Figure:
 def create_result_figures() -> list[Path]:
     """Create figures and return repository-relative output paths."""
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    subgroup_metrics = _read_metrics("subgroup_metrics.csv")
     figures = {
         "model_horizon_comparison.png": plot_model_horizons(
             _read_metrics("model_horizon_metrics.csv")
         ),
-        "subgroup_mae_comparison.png": plot_subgroups(_read_metrics("subgroup_metrics.csv")),
+        "holiday_mae_comparison.png": plot_subgroup(subgroup_metrics, "holiday"),
+        "promotion_mae_comparison.png": plot_subgroup(subgroup_metrics, "promotion"),
+        "sparsity_mae_comparison.png": plot_subgroup(subgroup_metrics, "sparsity_quartile"),
         "representative_forecast_trace.png": plot_representative_trace(
             load_evaluated_forecasts()
         ),
