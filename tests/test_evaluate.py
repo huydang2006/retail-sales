@@ -1,7 +1,9 @@
 import math
 import unittest
 
-from src.evaluate import aggregate_series_scores, score_series
+import pandas as pd
+
+from src.evaluate import aggregate_series_scores, score_series, subgroup_metrics
 
 
 class EvaluateTests(unittest.TestCase):
@@ -47,6 +49,27 @@ class EvaluateTests(unittest.TestCase):
             score_series(actual=[1], forecast=[1], training=[0])
         with self.assertRaises(ValueError):
             aggregate_series_scores([])
+
+    def test_subgroup_metrics_aggregate_nested_horizons(self) -> None:
+        evaluated = pd.DataFrame(
+            {
+                "model": "LightGBM",
+                "horizon_day": range(1, 29),
+                "sales": 1.0,
+                "absolute_error": 2.0,
+                "squared_error": 4.0,
+                "is_holiday": False,
+                "onpromotion": 0,
+                "sparsity_quartile": "Q1",
+            }
+        )
+
+        result = subgroup_metrics(evaluated)
+        holiday = result.loc[result["subgroup"].eq("holiday")].sort_values("horizon_days")
+
+        self.assertEqual(holiday["horizon_days"].tolist(), [7, 14, 28])
+        self.assertEqual(holiday["observation_count"].tolist(), [7, 14, 28])
+        self.assertEqual(holiday["mae"].tolist(), [2.0, 2.0, 2.0])
 
 
 if __name__ == "__main__":
