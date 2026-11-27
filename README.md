@@ -34,7 +34,7 @@ Evaluation uses rolling-origin, time-based validation with MAE, RMSE and MASE.
 
 The data contains 54 stores and 33 product families from 2013-01-01 to 2017-08-15, plus promotions, holidays, oil prices and transactions.
 
-Raw files are not stored here because the Kaggle dataset is licensed and may be large.
+Raw source files are not versioned in this repository because the Kaggle dataset is licensed and may be large. A local working copy may contain them under `data/raw/`.
 
 1. Create a Kaggle account and accept the competition rules.
 2. Create a Kaggle API token and place `kaggle.json` in `~/.kaggle/` (Windows: `C:\Users\<you>\.kaggle\`).
@@ -112,7 +112,7 @@ Chronos weights download on first use. GPU acceleration is optional.
 2. Run `02_technique_explained.ipynb` to inspect data-derived counts and the configured methods.
 3. Run `03_models.ipynb` to prepare the common panel and run ARIMA, LightGBM, and Chronos. It reports and saves each model's runtime to `results/metrics/model_runtimes.csv`.
 
-Forecasts and origin metadata are saved under `results/forecasts/`. The underlying `src/` modules are reusable notebook support; running them directly is optional. Notebook `04_results.ipynb` is reserved for metric evaluation and result plots, which remain pending.
+Forecasts and origin metadata are saved under `results/forecasts/`. The underlying `src/` modules are reusable notebook support; running them directly is optional. Notebook `04_results.ipynb` evaluates the saved forecasts and generates result figures without fitting models. Its output tables and figures must still be reviewed before findings are reported.
 
 ### Saved model runs
 
@@ -136,7 +136,7 @@ These values are recorded in `results/metrics/model_runtimes.csv`. The experimen
 6. For each series, select an ARIMA order once using training-only AIC at the earliest validation origin over p,q = 0..2 and d = 0..1, without seasonal terms. Refit that order at each origin; rerun order selection only if the origin's fit fails or does not converge.
 7. Train a global LightGBM one-step model and recursively forecast 28 days. Use lags 1, 7, 14, 28 and 365; shifted rolling means over 7 and 28 days; calendar, store and family features; and known-future promotion and holiday indicators. Do not use future oil prices or transactions.
 8. Use random seed 42. Retain all 378 series, do not winsorize actual sales, and clamp negative forecasts to zero. Define sparsity quartiles using zero-sales rates observed through the first validation origin.
-9. Compute MAE, RMSE and one-step-naive MASE per series, then macro-average across series. A zero MASE scale is undefined: retain that series for MAE/RMSE, omit it only from MASE, and report the valid-series count.
+9. Compute MAE, RMSE and one-step-naive MASE per series-origin window, then macro-average so every series and rolling origin has equal weight. A zero MASE scale is undefined: retain that window for MAE/RMSE, omit it only from MASE, and report the valid-window count.
 10. Analyse errors by horizon, holiday, promotion and sales sparsity.
 
 The settings above are fixed for the initial comparison; no model hyperparameter tuning is planned.
@@ -153,7 +153,7 @@ The settings above are fixed for the initial comparison; no model hyperparameter
 
 ## 7. Results
 
-Forecast runs are complete; accuracy evaluation and result visuals are pending.
+Forecast runs are complete. The evaluation and plotting workflow is implemented but its generated tables and figures still require review before results are reported.
 
 Required outputs:
 
