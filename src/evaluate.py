@@ -178,7 +178,7 @@ def summarize_scores(scores: pd.DataFrame, group_columns: list[str]) -> pd.DataF
 
 
 def subgroup_metrics(evaluated: pd.DataFrame) -> pd.DataFrame:
-    """Summarize row-level MAE/RMSE by holiday, promotion, and sparsity groups."""
+    """Summarize row-level MAE/RMSE by group and nested forecast horizon."""
     frames = []
     for column, label in (
         ("is_holiday", "holiday"),
@@ -190,18 +190,20 @@ def subgroup_metrics(evaluated: pd.DataFrame) -> pd.DataFrame:
             frame["group"] = np.where(frame[column].gt(0), "promoted", "not_promoted")
         else:
             frame["group"] = frame[column].astype(str).str.lower()
-        summary = (
-            frame.groupby(["model", "horizon_day", "group"], observed=True)
-            .agg(
-                observation_count=("sales", "size"),
-                mae=("absolute_error", "mean"),
-                rmse=("squared_error", lambda values: float(np.sqrt(values.mean()))),
+        for horizon in HORIZONS:
+            window = frame.loc[frame["horizon_day"].le(horizon)]
+            summary = (
+                window.groupby(["model", "group"], observed=True)
+                .agg(
+                    observation_count=("sales", "size"),
+                    mae=("absolute_error", "mean"),
+                    rmse=("squared_error", lambda values: float(np.sqrt(values.mean()))),
+                )
+                .reset_index()
             )
-            .reset_index()
-            .rename(columns={"horizon_day": "horizon_days"})
-        )
-        summary.insert(0, "subgroup", label)
-        frames.append(summary)
+            summary["horizon_days"] = horizon
+            summary.insert(0, "subgroup", label)
+            frames.append(summary)
     return pd.concat(frames, ignore_index=True)
 
 
