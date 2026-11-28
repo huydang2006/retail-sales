@@ -38,7 +38,7 @@ Raw source files are not versioned in this repository because the Kaggle dataset
 
 1. Create a Kaggle account and accept the competition rules.
 2. Create a Kaggle API token and place `kaggle.json` in `~/.kaggle/` (Windows: `C:\Users\<you>\.kaggle\`).
-3. Open notebooks `01` through `03` in Jupyter or VS Code and run their cells in order. Notebooks `01` through `03` check for all six source files and start the Kaggle downloader if any are missing.
+3. Open notebooks `01` through `03` in Jupyter or VS Code and run their cells in order. Notebooks `01` and `02` check for all six source files and start the Kaggle downloader if any are missing; `03` only reads the prepared panel, so it stops with a message if `02` has not been run.
 
 The downloader skips the download when all six required CSVs are already in `data/raw/`. Otherwise, it downloads and extracts the competition files using the Kaggle CLI. Kaggle credentials and accepted competition rules are required if files need downloading.
 
@@ -109,8 +109,8 @@ Chronos weights download on first use. GPU acceleration is optional.
 ### Notebook-first workflow
 
 1. Run `01_eda.ipynb` to profile the source data.
-2. Run `02_technique_explained.ipynb` to inspect data-derived counts and the configured methods.
-3. Run `03_models.ipynb` to prepare the common panel and run ARIMA, LightGBM, and Chronos. It reports and saves each model's runtime to `results/metrics/model_runtimes.csv`.
+2. Run `02_technique_explained.ipynb` to explain data preparation and the configured methods. Its data-preparation section builds `data/processed/daily_panel.csv`, the shared 378-series daily panel that every model is fitted on and scored against, and its method sections describe the rolling design and the three compared models.
+3. Run `03_models.ipynb` to load that panel and run ARIMA, LightGBM, and Chronos. It reports and saves each model's runtime to `results/metrics/model_runtimes.csv`.
 
 Forecasts and origin metadata are saved under `results/forecasts/`. The underlying `src/` modules are reusable notebook support; running them directly is optional. Notebook `04_results.ipynb` evaluates the saved forecasts and generates result figures without fitting models. Its output tables and figures must still be reviewed before findings are reported.
 
@@ -120,11 +120,13 @@ The three model runs are complete. Each saved forecast file contains 127,008 row
 
 | Model | Status | Runtime (seconds) | Forecast file |
 | --- | --- | ---: | --- |
-| ARIMA | completed | 422.872 | `results/forecasts/arima_forecasts.csv` |
-| LightGBM | completed | 60.388 | `results/forecasts/lightgbm_forecasts.csv` |
-| Chronos | completed | 3265.491 | `results/forecasts/chronos_forecasts.csv` |
+| ARIMA | completed | 453.721 | `results/forecasts/arima_forecasts.csv` |
+| LightGBM | completed | 60.838 | `results/forecasts/lightgbm_forecasts.csv` |
+| Chronos | completed | 3153.620 | `results/forecasts/chronos_forecasts.csv` |
 
 These values are recorded in `results/metrics/model_runtimes.csv`. The experiment settings are defined in `src/config.py`; the environment lock is `requirements.txt`. The runtime record does not include an execution timestamp or a snapshot of the Python/package environment actually used.
+
+ARIMA and LightGBM reproduce exactly on a re-run. **Chronos is not seeded** — `RANDOM_SEED = 42` reaches only the LightGBM regressor, and nothing calls `torch.manual_seed`, so sampled trajectories differ slightly each run. Chronos metrics are therefore estimates: a re-run moved 7-day MAE from 295.195 to 295.154 and 7-day MASE from 2.348 to 2.367. Quote Chronos figures as approximate (for example ~2.37) and re-run `04_results.ipynb` after any Chronos re-run.
 
 ## 5. Method
 
@@ -153,7 +155,7 @@ The settings above are fixed for the initial comparison; no model hyperparameter
 
 ## 7. Results
 
-There is no universal winner. LightGBM has the lowest average MAE/RMSE at all horizons. After averaging errors across origins per series, LightGBM wins more unique-series MAE comparisons at 7 days; Chronos wins more at 14 and 28 days. LightGBM wins more unique-series RMSE comparisons at every horizon. The notebook computes and displays the counts and win rates by metric and horizon. MASE ranks ARIMA first and LightGBM much higher (2.19/2.21/2.38 versus 12.36/16.80/22.62). Since MASE normalizes each series by its training one-step-naive scale, report it alongside raw-unit metrics; 56 zero-scale windows are excluded, leaving 4,480 valid MASE windows per horizon.
+There is no universal winner. LightGBM has the lowest average MAE/RMSE at all horizons. After averaging errors across origins per series, LightGBM wins more unique-series MAE comparisons at 7 days; Chronos wins more at 14 and 28 days. LightGBM wins more unique-series RMSE comparisons at every horizon. The notebook computes and displays the counts and win rates by metric and horizon. MASE ranks ARIMA first (2.19/2.21/2.38), Chronos second (~2.37/~2.28/~2.44, approximate because its sampling is unseeded), and LightGBM much higher (12.36/16.80/22.62). Since MASE normalizes each series by its training one-step-naive scale, report it alongside raw-unit metrics; 56 zero-scale windows are excluded, leaving 4,480 valid MASE windows per horizon.
 
 Subgroup MAE favors LightGBM for holiday and promoted rows; Chronos is better on non-promoted rows. LightGBM leads in sparsity quartiles Q1-Q3, while Chronos is better in the sparsest quartile at 14 and 28 days. The subgroup comparisons are descriptive, and raw MAE is scale-dependent.
 
