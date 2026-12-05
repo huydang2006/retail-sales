@@ -1,0 +1,4 @@
+model_a,model_b,paired_observations,mean_absolute_error_difference,better_model
+ARIMA,LightGBM,127008,142.6039033019612,LightGBM
+ARIMA,Chronos,127008,117.70341305475797,Chronos
+LightGBM,Chronos,127008,-24.90049024720325,LightGBM
