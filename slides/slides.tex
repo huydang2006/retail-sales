@@ -1,0 +1,216 @@
+% !TEX program = xelatex
+% !BIB program = bibtex
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage{fontspec}
+\setmainfont{Arial}
+\setsansfont{Arial}
+\usefonttheme{professionalfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\hypersetup{hidelinks}
+
+\usetheme{Madrid}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\definecolor{RetailBlue}{HTML}{174A70}
+\definecolor{RetailOrange}{HTML}{D9772B}
+\setbeamercolor{structure}{fg=RetailBlue}
+\setbeamercolor{alerted text}{fg=RetailOrange}
+\graphicspath{{../results/figures/}}
+
+\title{Zero-Shot Chronos versus ARIMA and LightGBM}
+\subtitle{Daily retail sales forecasting}
+\author{\texorpdfstring{%
+\normalsize Faculty of Data Science and Artificial Intelligence\\
+National Economics University\\[0.7em]
+\Large Data Visualization\\[0.5em]
+\large Mai Huy Đăng - 11247269}%
+{Mai Huy Đăng - 11247269}}
+\institute{\normalsize Lecturer: Ngô Thái Hòa}
+\date{}
+\titlegraphic{\small\textbf{Repository:} \url{https://github.com/huydang2006/retail-sales.git}}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+\begin{enumerate}
+  \item Research question and scope
+  \item Data and exploratory profile
+  \item Forecasting workflows and validation design
+  \item Results: horizons, subgroups, and sparsity
+  \item Takeaways, limits, and next steps
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Research question}
+\begin{block}{Can a zero-shot foundation model compete with retail-specific forecasting workflows?}
+Chronos, ARIMA, and LightGBM on the same store-family series, origins, and target dates.
+\end{block}
+\vspace{0.3em}
+\begin{columns}[T,onlytextwidth]
+\column{0.32\textwidth}
+\textbf{Accuracy}\\
+\small MAE, RMSE, and MASE at 7, 14, and 28 days.
+\column{0.32\textwidth}
+\textbf{Subgroup coverage}\\
+\small Comparisons across holidays, promotions, and sparse series.
+\column{0.32\textwidth}
+\textbf{Scope}\\
+\small Corporaci\'on Favorita; 54 stores; seven families [4].
+\end{columns}
+\vfill
+\centering
+\small Three workflows, shared validation dates, different information sets.
+\end{frame}
+
+\begin{frame}{Data profile: daily sales distribution}
+\centering
+\includegraphics[width=0.9\textwidth,height=0.68\textheight,keepaspectratio]{daily_sales_distribution.png}\\
+\small Right-skewed sales; 31.3\% of training rows are zero.
+\end{frame}
+
+\begin{frame}{Selected panel: family sales and sparsity}
+\centering
+\includegraphics[width=0.9\textwidth,height=0.68\textheight,keepaspectratio]{family_sales_and_sparsity.png}\\
+\small Five core families plus two sparsity stress cases.
+\vfill
+\begin{center}
+\textbf{378 series} = 54 stores $\times$ 7 families; 1,688 daily dates; 638,064 panel rows.
+\end{center}
+\end{frame}
+
+\begin{frame}{Three forecasting workflows}
+\begin{columns}[T,onlytextwidth]
+\column{0.32\textwidth}
+\begin{block}{Chronos [1]}
+\small
+Pretrained T5 time-series model; zero-shot, no retail covariates.\\[3pt]
+512 past values $\rightarrow$ 20 sampled 28-day paths $\rightarrow$ pointwise median.
+\end{block}
+\column{0.32\textwidth}
+\begin{block}{ARIMA [2]}
+\small
+One non-seasonal model per series; past sales only.\\[3pt]
+Choose from 18 orders by training-only AIC; refit by origin.
+\end{block}
+\column{0.32\textwidth}
+\begin{block}{LightGBM [3]}
+\small
+One global recursive model; known-future promotion and holiday features.\\[3pt]
+Sales lags + calendar/store/family features; predictions feed future lags.
+\end{block}
+\end{columns}
+\vfill
+\begin{alertblock}{Interpretation}
+This evaluates configured workflows with different inputs, not an equal-information model bake-off.
+\end{alertblock}
+\end{frame}
+
+\begin{frame}{Rolling-origin evaluation}
+\begin{center}
+\begin{beamercolorbox}[rounded=true,sep=9pt,center,wd=0.96\textwidth]{block body}
+\textbf{At each origin: train only on the past, then forecast 28 days}\\[7pt]
+\fbox{Past data through origin}\quad
+\fbox{Days 1--7}\quad
+\fbox{Days 8--14}\quad
+\fbox{Days 15--28}\\[7pt]
+12 origins, 28 days apart: 13 Sep 2016 to 18 Jul 2017
+\end{beamercolorbox}
+\end{center}
+\vspace{0.4em}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\textbf{Shared comparison}\\
+378 series; 12 origins; 127,008 forecast rows per model.
+\column{0.48\textwidth}
+\textbf{Leakage controls}\\
+Shifted lag/rolling features; recursive predictions, not validation sales; no future oil or transaction values.
+\end{columns}
+\vfill
+\centering
+\small Scores are nested prefixes of each 28-day path; test labels are unavailable.
+\end{frame}
+
+\begin{frame}{Headline result: LightGBM leads on raw-scale errors}
+\centering
+\includegraphics[width=0.88\textwidth,height=0.55\textheight,keepaspectratio]{model_horizon_comparison.png}
+\vspace{-0.2em}
+\begin{block}{28-day MAE (dataset sales scale)}
+\centering
+\textbf{LightGBM 307.3} \quad Chronos 332.2 \quad ARIMA 449.9
+\end{block}
+\centering
+\small LightGBM has the lowest macro-averaged MAE/RMSE at all horizons. ARIMA has the lowest MASE on this comparison; read both scales together.\\
+\small Runtime on the author's machine: LightGBM 61\,s \quad ARIMA 454\,s \quad Chronos 3{,}154\,s
+\end{frame}
+
+\begin{frame}{Subgroups: holiday effect}
+\centering
+\includegraphics[width=0.88\textwidth,height=0.66\textheight,keepaspectratio]{holiday_mae_comparison.png}\\
+\small Holiday observations are harder for every model; LightGBM leads in both groups.\\
+\scriptsize Descriptive subgroup MAE; group sizes differ and associations are not causal.
+\end{frame}
+
+\begin{frame}{Subgroups: promotion effect}
+\centering
+\includegraphics[width=0.88\textwidth,height=0.66\textheight,keepaspectratio]{promotion_mae_comparison.png}\\
+\small LightGBM leads on promoted rows; Chronos leads on non-promoted rows.\\
+\scriptsize Descriptive subgroup MAE; group sizes differ and associations are not causal.
+\end{frame}
+
+\begin{frame}{Sparse series: MAE by sparsity quartile}
+\centering
+\includegraphics[width=0.9\textwidth,height=0.68\textheight,keepaspectratio]{sparsity_mae_comparison.png}\\
+\small LightGBM leads Q1--Q3; Chronos leads in Q4 at 14 and 28 days.
+\vfill
+\centering
+\small Series-level MAE wins also shift toward Chronos at longer horizons.
+\end{frame}
+
+\begin{frame}{Example forecast: one store-family series}
+\centering
+\includegraphics[width=0.92\textwidth,height=0.68\textheight,keepaspectratio]{representative_forecast_trace.png}\\
+\small A single series at the first origin; illustrative, not panel-level evidence.
+\end{frame}
+
+\begin{frame}{Takeaway, limits, and next steps}
+\begin{columns}[T,onlytextwidth]
+\column{0.49\textwidth}
+\begin{block}{Takeaway}
+Choose LightGBM for lower average raw-scale errors and runtime when retail features are known. Chronos is competitive on sparse, longer-horizon series. ARIMA leads on MASE in this comparison.
+\end{block}
+\column{0.49\textwidth}
+\begin{block}{Limits}
+One retailer and seven families; historical validation; limited tuning; unequal inputs; Chronos sampling was unseeded. Subgroup MAE is descriptive and scale-dependent.
+\end{block}
+\end{columns}
+\vfill
+\centering
+\textbf{Next:} add forecast intervals and test another retailer.
+\end{frame}
+
+\begin{frame}{Sources and reproducibility}
+\small
+\begin{enumerate}
+\item Ansari et al., ``Chronos: Learning the Language of Time Series,'' TMLR, 2024. \url{https://openreview.net/forum?id=gerNCVqqtR}
+\item Hyndman and Athanasopoulos, \emph{Forecasting: Principles and Practice}, 3rd ed., OTexts, 2021.
+\item Ke et al., ``LightGBM: A Highly Efficient Gradient Boosting Decision Tree,'' NeurIPS, 2017.
+\item Corporaci\'on Favorita, Store Sales---Time Series Forecasting, Kaggle. \url{https://www.kaggle.com/competitions/store-sales-time-series-forecasting}
+\end{enumerate}
+\vfill
+\begin{block}{Reproduction}
+The repository includes notebooks, source code, pinned dependencies, saved forecasts, metrics, and figures. Raw Kaggle data are not versioned. Chronos metrics may vary because sampling is unseeded.
+\end{block}
+\centering
+\scriptsize AI assistance supported drafting and editing; the author is responsible for independently verifying claims and results.
+\end{frame}
+
+\end{document}
