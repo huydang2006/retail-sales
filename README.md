@@ -5,7 +5,7 @@ Faculty of Data Science and Artificial Intelligence, College of Technology, Nati
 
 - **Author:** Mai Huy Đăng - 11247269
 - **Lecturer:** Ngô Thái Hòa
-- **Status:** In development
+- **Status:** Complete
 
 ## 1. Overview
 
@@ -124,7 +124,7 @@ The three model runs are complete. Each saved forecast file contains 127,008 row
 | LightGBM | completed | 60.838 | `results/forecasts/lightgbm_forecasts.csv` |
 | Chronos | completed | 3153.620 | `results/forecasts/chronos_forecasts.csv` |
 
-These values are recorded in `results/metrics/model_runtimes.csv`. The experiment settings are defined in `src/config.py`; the environment lock is `requirements.txt`. The runtime record does not include an execution timestamp or a snapshot of the Python/package environment actually used.
+These values are recorded in `results/metrics/model_runtimes.csv`. The runtimes are from the author's machine. The experiment settings are defined in `src/config.py`; the environment lock is `requirements.txt`. The runtime record does not include an execution timestamp or a snapshot of the Python/package environment actually used.
 
 ARIMA and LightGBM reproduce exactly on a re-run. **Chronos is not seeded** — `RANDOM_SEED = 42` reaches only the LightGBM regressor, and nothing calls `torch.manual_seed`, so sampled trajectories differ slightly each run. Chronos metrics are therefore estimates: a re-run moved 7-day MAE from 295.195 to 295.154 and 7-day MASE from 2.348 to 2.367. Quote Chronos figures as approximate (for example ~2.37) and re-run `04_results.ipynb` after any Chronos re-run.
 
@@ -163,7 +163,12 @@ Notebook `04_results.ipynb` reports the score table, closure-date sensitivity an
 
 ## 8. Limitations
 
-Document the final series subset, Chronos model size, zero-shot setting, validation period, compute constraints and any subgroup limitations.
+- **Series subset.** 378 store--family series: all 54 stores for five core families (`GROCERY I`, `BEVERAGES`, `PRODUCE`, `CLEANING`, `DAIRY`) plus two sparsity stress cases (`HOME CARE`, `SCHOOL AND OFFICE SUPPLIES`); the other 26 families are excluded, so results may not transfer to them or to other retailers.
+- **Chronos configuration.** Zero-shot `amazon/chronos-t5-small` with a 512-day context and 20 sampled paths (pointwise median), with no fine-tuning and no retail covariates; sampling is unseeded, so Chronos metrics vary slightly between runs.
+- **Validation period.** Historical rolling-origin design only: 12 origins from 2016-09-13 to 2017-07-18 with 28-day paths; the public Kaggle test labels are unavailable, so no competition-test score is reported.
+- **Tuning and inputs.** No hyperparameter tuning was performed, and the three workflows use unequal information sets: LightGBM receives known-future promotions and holidays, while ARIMA and Chronos use past sales only.
+- **Subgroup analysis.** Subgroup MAE is descriptive, scale-dependent, and based on unequal group sizes; it does not establish causality.
+- **Compute.** Runtimes are machine-specific wall-clock measurements, not controlled speed benchmarks.
 
 ## 9. References
 
@@ -175,3 +180,23 @@ Document the final series subset, Chronos model size, zero-shot setting, validat
 ## 10. AI-assistance statement
 
 Before submission, disclose the AI tools and how they were used, then state what outputs the author independently reviewed and verified.
+
+## 11. LaTeX deliverables
+
+The IEEE-style report source is `paper/report.tex`; its bibliography is `paper/references.bib`. The Beamer defence deck is `slides/slides.tex`. Both reuse the figures in `results/figures/` and use XeLaTeX for Vietnamese characters.
+
+Compiled outputs: [report PDF](paper/report.pdf) and [slide PDF](slides/slides.pdf).
+
+From the repository root in PowerShell, compile the PDFs with:
+
+```powershell
+Push-Location paper
+latexmk -xelatex report.tex
+Pop-Location
+
+Push-Location slides
+latexmk -xelatex slides.tex
+Pop-Location
+```
+
+The PDFs are written beside their `.tex` sources. LaTeX build intermediates are ignored by Git.
