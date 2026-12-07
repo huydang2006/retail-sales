@@ -1,0 +1,4 @@
+model,status,runtime_seconds,forecast_rows,forecast_file
+ARIMA,completed,453.72113619999436,127008,results\forecasts\arima_forecasts.csv
+LightGBM,completed,60.83847039999091,127008,results\forecasts\lightgbm_forecasts.csv
+Chronos,completed,3153.6201417999982,127008,results\forecasts\chronos_forecasts.csv
