@@ -1,7 +1,9 @@
 """Create result figures from saved evaluation tables and forecasts."""
 
 from pathlib import Path
+from typing import Literal
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -20,20 +22,40 @@ def _read_metrics(filename: str) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
-def plot_model_horizons(metrics: pd.DataFrame) -> plt.Figure:
+def plot_model_horizons(
+    metrics: pd.DataFrame, layout: Literal["row", "column"] = "row"
+) -> plt.Figure:
     """Plot MAE, RMSE and MASE by model and forecast horizon."""
-    figure, axes = plt.subplots(1, 3, figsize=(13, 4), constrained_layout=True)
+    if layout == "row":
+        figure, axes = plt.subplots(1, 3, figsize=(13, 4), constrained_layout=True)
+    elif layout == "column":
+        figure, axes = plt.subplots(3, 1, figsize=(5.6, 8.8), constrained_layout=True)
+    else:
+        raise ValueError(f"unsupported figure layout: {layout}")
+
     for axis, metric in zip(axes, ("mae", "rmse", "mase")):
         pivoted = metrics.pivot(index="horizon_days", columns="model", values=metric)
         pivoted.plot(kind="bar", ax=axis, rot=0)
         axis.set_title(metric.upper())
         axis.set_xlabel("Forecast horizon (days)")
         axis.set_ylabel(metric.upper())
-        axis.legend(title="Model")
+        axis.set_ylim(0, axis.get_ylim()[1] * 1.3)
+        axis.legend(
+            title="Model",
+            loc="upper center",
+            bbox_to_anchor=(0.5, 1.0),
+            ncol=3,
+            fontsize="small",
+            frameon=False,
+        )
     return figure
 
 
-def plot_subgroup(metrics: pd.DataFrame, subgroup: str) -> plt.Figure:
+def plot_subgroup(
+    metrics: pd.DataFrame,
+    subgroup: str,
+    layout: Literal["row", "column"] = "row",
+) -> plt.Figure:
     """Plot grouped MAE across nested forecast horizons."""
     subset = metrics.loc[metrics["subgroup"].eq(subgroup)]
     group_order = {
@@ -53,12 +75,19 @@ def plot_subgroup(metrics: pd.DataFrame, subgroup: str) -> plt.Figure:
     }
     present_groups = set(subset["group"])
     groups = [group for group in group_order[subgroup] if group in present_groups]
-    columns = min(2, len(groups))
+    if layout == "row":
+        columns = min(2, len(groups))
+        figure_width, figure_height = 10, 3.5
+    elif layout == "column":
+        columns = 1
+        figure_width, figure_height = 5.6, 2.7
+    else:
+        raise ValueError(f"unsupported figure layout: {layout}")
     rows = (len(groups) + columns - 1) // columns
     figure, axes = plt.subplots(
         rows,
         columns,
-        figsize=(10, 3.5 * rows),
+        figsize=(figure_width, figure_height * rows),
         sharex=True,
         sharey=True,
         squeeze=False,
@@ -102,7 +131,9 @@ def plot_representative_trace(evaluated: pd.DataFrame) -> plt.Figure:
     axis.set_xlabel("Date")
     axis.set_ylabel("Daily sales")
     axis.legend()
-    figure.autofmt_xdate()
+    locator = mdates.DayLocator(interval=4)
+    axis.xaxis.set_major_locator(locator)
+    axis.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
     return figure
 
 
@@ -110,13 +141,24 @@ def create_result_figures() -> list[Path]:
     """Create figures and return repository-relative output paths."""
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     subgroup_metrics = _read_metrics("subgroup_metrics.csv")
+    horizon_metrics = _read_metrics("model_horizon_metrics.csv")
     figures = {
-        "model_horizon_comparison.png": plot_model_horizons(
-            _read_metrics("model_horizon_metrics.csv")
+        "model_horizon_comparison.png": plot_model_horizons(horizon_metrics),
+        "model_horizon_comparison_column.png": plot_model_horizons(
+            horizon_metrics, layout="column"
         ),
         "holiday_mae_comparison.png": plot_subgroup(subgroup_metrics, "holiday"),
+        "holiday_mae_comparison_column.png": plot_subgroup(
+            subgroup_metrics, "holiday", layout="column"
+        ),
         "promotion_mae_comparison.png": plot_subgroup(subgroup_metrics, "promotion"),
+        "promotion_mae_comparison_column.png": plot_subgroup(
+            subgroup_metrics, "promotion", layout="column"
+        ),
         "sparsity_mae_comparison.png": plot_subgroup(subgroup_metrics, "sparsity_quartile"),
+        "sparsity_mae_comparison_column.png": plot_subgroup(
+            subgroup_metrics, "sparsity_quartile", layout="column"
+        ),
         "representative_forecast_trace.png": plot_representative_trace(
             load_evaluated_forecasts()
         ),
