@@ -1,0 +1,393 @@
+% !TEX program = xelatex
+\documentclass[conference]{IEEEtran}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{tabularx}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\graphicspath{{../results/figures/}}
+
+\title{Zero-Shot Chronos versus ARIMA and LightGBM for Daily Retail Sales Forecasting}
+\author{\IEEEauthorblockN{Mai Huy Đăng -- 11247269}
+\IEEEauthorblockA{Faculty of Data Science and Artificial Intelligence\\
+National Economics University\\
+Lecturer: Ngô Thái Hòa}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Zero-shot Chronos, ARIMA, and LightGBM are evaluated on Corporaci\'on Favorita retail data under a shared rolling-origin design. Each workflow generates a 28-day forecast path for 378 store-family series at 12 origins; scores use nested 7-, 14-, and 28-day horizons. LightGBM has the lowest macro-averaged mean absolute error (MAE) and root mean squared error (RMSE) at every horizon; at 28 days, its MAE is 307.3 on the sales scale, versus 332.2 for Chronos and 449.9 for ARIMA. ARIMA has the lowest mean absolute scaled error (MASE), while Chronos has lower series-level MAE on more series at longer horizons. Results vary across horizons and subgroups, including holidays, promotions, and sparse series.
+\end{abstract}
+
+\begin{IEEEkeywords}
+time-series forecasting, retail sales, Chronos, ARIMA, LightGBM, data visualization, rolling-origin validation
+\end{IEEEkeywords}
+
+\section{Introduction}
+Retail sales vary by store, family, calendar, promotions, and intermittent demand. Accurate daily forecasts support inventory, staffing, and promotion planning, yet intermittent and sparse series make many store-family sequences hard to predict. This analysis moves from data quality and sales patterns to forecast paths and error comparisons. Chronos is pretrained \cite{chronos}, but here it does not use retail-specific promotion or holiday information.
+
+The three methods represent different forecasting approaches: Chronos formulates forecasting as a pretrained sequence-modeling task \cite{chronos}, ARIMA models autoregressive and moving-average structure after differencing \cite{fpp3arima}, and LightGBM uses gradient-boosted decision trees \cite{lightgbm}. Their information sets differ in this study, so the comparison concerns these configured workflows rather than an isolated comparison of model architectures.
+
+The analysis uses the Corporaci\'on Favorita Store Sales dataset \cite{favorita} and addresses three questions:
+\begin{enumerate}
+  \item How does zero-shot Chronos compare with ARIMA and LightGBM for daily store-family retail-sales forecasts?
+  \item How do the comparisons change across 7-, 14-, and 28-day horizons?
+  \item Where do the models perform least well, particularly for holidays, promotions, and sparse sales series?
+\end{enumerate}
+All models use the same series, origins, and target dates. Subgroup charts answer a different question from the macro-averaged scores.
+
+The main contributions of this paper are:
+\begin{itemize}
+  \item a shared rolling-origin evaluation of zero-shot Chronos, ARIMA, and LightGBM on 378 store--family series with nested 7-, 14-, and 28-day horizons;
+  \item a workflow-level comparison that documents leakage controls and unequal information sets rather than an isolated model-architecture bake-off; and
+  \item error analysis across horizons, subgroups (holidays, promotions, sparsity), and metrics (MAE, RMSE, MASE), with figures that link data patterns to scores.
+\end{itemize}
+
+\section{Related Work}
+\textbf{Classical and machine-learning forecasting.} ARIMA is a standard reference for univariate series forecasting; Hyndman and Athanasopoulos describe identification, estimation, and evaluation of autoregressive integrated moving-average models \cite{fpp3arima} and point-forecast accuracy measures such as MAE, RMSE, and MASE \cite{fpp3accuracy}. Gradient-boosted decision trees, including LightGBM \cite{lightgbm}, are widely used tabular learners. In forecasting they typically map lag and calendar features to future targets in a global, multi-series setup rather than fitting one model per series.
+
+\textbf{Pretrained time-series models.} Chronos \cite{chronos} formulates forecasting as a pretrained sequence-modeling problem: a T5 encoder--decoder is trained on a large corpus of time series and applied zero-shot by tokenizing numerical histories. Zero-shot use does not update weights on the target series, so domain features such as promotions and holidays are available only if the surrounding workflow supplies them---the setting evaluated here.
+
+This paper differs from architecture-level benchmarks: it compares three configured retail workflows under one shared Favorita panel, origins, and horizons, and reports how rankings change with horizon, metric, and subgroup.
+
+\section{Data and Methodology}
+\subsection{Raw data and exploratory profile}
+The source is the \emph{Store Sales---Time Series Forecasting} dataset released by Corporaci\'on Favorita through Kaggle \cite{favorita}. Its six CSV files have different roles (Table~\ref{tab:source-files}).
+
+\begin{table*}[t]
+\caption{Inventory of source CSV files.}
+\label{tab:source-files}
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{lrrrY}
+\toprule
+File & Rows $\times$ columns & Missing & Duplicates & Columns and purpose\\
+\midrule
+\code{train.csv} & 3,000,888 $\times$ 6 & 0 & 0 & \code{id}, \code{date}, \code{store\_nbr}, \code{family}, \code{sales}, \code{onpromotion}; historical sales and promotions.\\
+\code{test.csv} & 28,512 $\times$ 5 & 0 & 0 & \code{id}, \code{date}, \code{store\_nbr}, \code{family}, \code{onpromotion}; future competition dates, without sales labels.\\
+\code{stores.csv} & 54 $\times$ 5 & 0 & 0 & \code{store\_nbr}, \code{city}, \code{state}, \code{type}, \code{cluster}; store metadata.\\
+\code{oil.csv} & 1,218 $\times$ 2 & 43 & 0 & \code{date}, \code{dcoilwtico}; daily oil-price context.\\
+\code{holidays\_events.csv} & 350 $\times$ 6 & 0 & 0 & \code{date}, \code{type}, \code{locale}, \code{locale\_name}, \code{description}, \code{transferred}; holiday and event calendar.\\
+\code{transactions.csv} & 83,488 $\times$ 3 & 0 & 0 & \code{date}, \code{store\_nbr}, \code{transactions}; store-level daily transaction counts.\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Only \code{oil.csv} has missing cells (43; 1.77\%); no file has exact duplicate rows. Train/test business keys and store/transaction keys are unique. \code{test.csv} (16--31 August 2017) lacks \code{sales} labels, so forecasts are evaluated on earlier labelled training dates. Oil and transaction data are not used as forecasting predictors because their future values are unavailable at forecast time; their missing values therefore require no imputation for this analysis.
+
+The training file has 3,000,888 rows for 54 stores and 33 families. Four Christmas dates are wholly absent (7,128 rows). Sales are right-skewed: 31.3\% of rows are zero, median sales are 11, and the 99th percentile is 5,507. Figure~\ref{fig:distribution} shows the log-scale distribution and central range.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{daily_sales_distribution.png}
+\caption{Daily sales are right-skewed: the histogram uses $\log(1+\text{sales})$, while the boxplot hides outliers to make the central range visible.}
+\label{fig:distribution}
+\end{figure*}
+
+\subsection{Panel construction}
+The panel unit is store $\times$ family $\times$ date. It retains seven families across all 54 stores: five core families (\code{GROCERY I}, \code{BEVERAGES}, \code{PRODUCE}, \code{CLEANING}, \code{DAIRY}) and two sparsity cases (\code{HOME CARE}, \code{SCHOOL AND OFFICE SUPPLIES}), giving 378 series. Figure~\ref{fig:families} shows family sales and zero-sales share.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{family_sales_and_sparsity.png}
+\caption{Total sales (left) and zero-sales share (right) by family. Blue bars and bold labels mark the seven selected families; gray marks families not used in forecasting.}
+\label{fig:families}
+\end{figure*}
+
+Preparation cross-joins the 378 series with 1,688 dates (1 January 2013--15 August 2017), producing 638,064 rows. The four wholly absent Christmas dates are treated as zero-sales, zero-promotion closures. This is not a general fill rule: any other missing daily key fails validation.
+
+The panel adds store metadata, calendar fields, promotion counts, holiday flags, and sparsity quartiles (Table~\ref{tab:panel-columns}). Holiday flags omit transferred events and \code{Work Day}, then match events to stores by locale. Quartiles use data through the first origin only. Store metadata is retained, though LightGBM uses store/family IDs rather than every metadata field.
+
+\begin{table*}[t]
+\caption{Prepared panel columns.}
+\label{tab:panel-columns}
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.43\textwidth}Y}
+\toprule
+Panel column(s) & Meaning\\
+\midrule
+\code{store\_nbr}, \code{family}, \code{date} & Unique store-family-day key.\\
+\code{sales} & Forecast target: daily sales value.\\
+\code{onpromotion} & Number of promoted items.\\
+\code{city}, \code{state}, \code{type}, \code{cluster} & Store metadata.\\
+\code{is\_holiday} & Locale-matched holiday indicator for the store.\\
+\code{day\_of\_week}, \code{day\_of\_month}, \code{month}, \code{day\_of\_year}, \code{is\_weekend} & Calendar features.\\
+\code{sparsity\_quartile} & Pre-validation zero-sales quartile: Q1 densest to Q4 sparsest.\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Table~\ref{tab:sample-rows} shows the seven selected families for store 54 on 15 August 2017. The weekday index is 0-based with Monday $=0$, so weekday $1$ is Tuesday.
+\begin{table*}[t]
+\caption{Prepared panel rows for store 54 on 15 August 2017.}
+\label{tab:sample-rows}
+\centering
+\scriptsize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}r r p{3.6cm} l r r c r c}
+\toprule
+Row & Store & Family & Date & Sales & Promotions & Holiday & Weekday & Sparsity\\
+\midrule
+638057 & 54 & BEVERAGES & 2017-08-15 & 4,332.000 & 23 & No & 1 & Q2\\
+638058 & 54 & CLEANING & 2017-08-15 & 1,415.000 & 22 & No & 1 & Q2\\
+638059 & 54 & DAIRY & 2017-08-15 & 261.000 & 10 & No & 1 & Q2\\
+638060 & 54 & GROCERY I & 2017-08-15 & 4,235.000 & 44 & No & 1 & Q2\\
+638061 & 54 & HOME CARE & 2017-08-15 & 202.000 & 7 & No & 1 & Q3\\
+638062 & 54 & PRODUCE & 2017-08-15 & 915.371 & 76 & No & 1 & Q3\\
+638063 & 54 & SCHOOL AND OFFICE SUPPLIES & 2017-08-15 & 0.000 & 0 & No & 1 & Q4\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\subsection{Forecasting design and leakage controls}
+Twelve expanding-window origins, 28 days apart, run from 13 September 2016 to 18 July 2017. At each origin, models use only data available up to that date and forecast 28 days. Nested scores use days 1--7, 1--14, and 1--28: 4,536 series-origin windows per horizon and 127,008 forecast rows per model. Figure~\ref{fig:rolling} summarizes the design.
+
+Past sales are available to all models. LightGBM also receives planned promotions and holidays; future oil prices and transactions are excluded. Its lag/rolling features are shifted, and recursive forecasts use predictions, never actual validation sales. Figure~\ref{fig:trace} shows one representative forecast path from the first origin.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  hist/.style={draw, rounded corners, fill=gray!12, align=center, inner sep=5pt},
+  day/.style={draw, rounded corners, align=center, inner sep=5pt, minimum width=20mm, minimum height=8mm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+\node[hist] (past) {Past sales and features\\through origin};
+\node[day, right=7mm of past] (d1) {Days 1--7};
+\node[day, right=3mm of d1] (d2) {Days 8--14};
+\node[day, right=3mm of d2] (d3) {Days 15--28};
+\draw[arr] (past) -- (d1);
+\draw[arr] (d1) -- (d2);
+\draw[arr] (d2) -- (d3);
+\node[below=5mm of past, align=center] (ex) {Example origin:\\13 September 2016};
+\node[below=5mm of d2, align=center] (rep) {Next origin is 28 days later;\\history expands through that date};
+\draw[arr, dashed] (ex.north) -- (past.south);
+\draw[arr, dashed] (rep.north) -- (d2.south);
+\node[below=11mm of d3, align=left] (fin) {Repeat for 12 origins, ending 18 July 2017.};
+\end{tikzpicture}
+\caption{Rolling-origin design. All methods use the same origin and 28-day path; the 7- and 14-day scores use prefixes of that path.}
+\label{fig:rolling}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.84\textwidth]{representative_forecast_trace.png}
+\caption{Representative actual-versus-forecast trace from the first origin. It illustrates one series, not the full panel.}
+\label{fig:trace}
+\end{figure*}
+
+\subsection{Model workflows}
+The models use different mechanisms and inputs. ARIMA and Chronos use past sales only; LightGBM also uses store/family, calendar, and known-future promotion and holiday features. This compares configured workflows, not identical information sets. Figure~\ref{fig:pipelines} summarizes the three workflows.
+
+\textbf{Chronos.} Chronos is a pretrained T5 encoder-decoder adapted for time series \cite{chronos}. It converts numerical history into tokens; its encoder reads the sequence and its decoder generates future tokens. Here, \code{amazon/chronos-t5-small} receives the most recent 512 sales values per series and produces 20 sampled 28-day paths. The pointwise median is used and negative forecasts are clamped to zero. It is zero-shot: no Favorita fitting or promotion, holiday, or store features.
+
+\textbf{ARIMA.} ARIMA uses past values (autoregression), differencing (integration), and past forecast errors (moving average) \cite{fpp3arima}. One non-seasonal model is fit per series. At the first origin, 18 $p,d,q$ combinations ($p$ and $q$ from 0 to 2; $d$ from 0 to 1) are compared by training-only Akaike information criterion (AIC). The selected order is reused and refit at later origins, unless a fit fails or does not converge. It forecasts 28 days without external features.
+
+\textbf{LightGBM.} Gradient boosting adds trees sequentially, with later trees improving the combined predictions \cite{lightgbm}. One global one-step model is fit per origin across all series. Inputs are sales lags (1, 7, 14, 28, 365 days), shifted 7- and 28-day means, calendar, store and family fields, and known-future promotion and holiday indicators. The model uses 300 trees, learning rate 0.05, 31 leaves, and seed 42. It predicts one day at a time, feeding each prediction back into the history; errors may accumulate over 28 days.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, inner sep=4pt, minimum height=7mm},
+  arr/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[box] (c1) {512 past sales};
+\node[box, right=4mm of c1] (c2) {scale/tokenize};
+\node[box, right=4mm of c2] (c3) {T5 encoder};
+\node[box, right=4mm of c3] (c4) {T5 decoder};
+\node[box, right=4mm of c4] (c5) {20 paths};
+\node[box, right=4mm of c5] (c6) {pointwise\\median};
+\node[box, right=4mm of c6] (c7) {28-day\\forecast};
+\draw[arr] (c1) -- (c2);
+\draw[arr] (c2) -- (c3);
+\draw[arr] (c3) -- (c4);
+\draw[arr] (c4) -- (c5);
+\draw[arr] (c5) -- (c6);
+\draw[arr] (c6) -- (c7);
+\node[left=3mm of c1, align=right, font=\footnotesize\bfseries] {Chronos};
+
+\node[box, below=9mm of c1] (a1) {Series history};
+\node[box, right=4mm of a1] (a2) {compare 18 orders\\by training AIC};
+\node[box, right=4mm of a2] (a3) {fit selected order};
+\node[box, right=4mm of a3] (a4) {28-day forecast};
+\draw[arr] (a1) -- (a2);
+\draw[arr] (a2) -- (a3);
+\draw[arr] (a3) -- (a4);
+\node[left=3mm of a1, align=right, font=\footnotesize\bfseries] {ARIMA};
+
+\node[box, below=9mm of a1] (l1) {lag, calendar,\\known-future features};
+\node[box, right=4mm of l1] (l2) {global boosted trees};
+\node[box, right=4mm of l2] (l3) {predict day 1;\\feed back};
+\node[box, right=4mm of l3] (l4) {predict days\\2 through 28};
+\draw[arr] (l1) -- (l2);
+\draw[arr] (l2) -- (l3);
+\draw[arr] (l3) -- (l4);
+\node[left=3mm of l1, align=right, font=\footnotesize\bfseries] {LightGBM};
+\end{tikzpicture}
+\caption{Model workflows. Chronos and ARIMA use past sales only; LightGBM additionally uses calendar, store/family, and known-future promotion and holiday features. Each workflow produces a 28-day forecast path.}
+\label{fig:pipelines}
+\end{figure*}
+
+\subsection{Evaluation metrics}
+For each series, origin, and horizon, let $y_t$ be actual sales, $\hat{y}_t$ the forecast, and $e_t=y_t-\hat{y}_t$. Here, $H$ is 7, 14, or 28 days. The standard error definitions follow Hyndman and Athanasopoulos \cite{fpp3accuracy}.
+
+\textbf{Errors on the sales scale}
+\begin{align}
+\mathrm{MAE}_H &= \frac{1}{H}\sum_{t=1}^{H}|e_t|,\\
+\mathrm{RMSE}_H &= \sqrt{\frac{1}{H}\sum_{t=1}^{H}e_t^2}.
+\end{align}
+MAE is the average absolute error. RMSE is also measured on the sales scale, but gives large errors more weight.
+
+\textbf{Error relative to the training-series scale}
+\begin{equation}
+\mathrm{Scale} = \frac{1}{T-1}\sum_{t=2}^{T}|y_t^{\mathrm{train}}-y_{t-1}^{\mathrm{train}}|,
+\qquad
+\mathrm{MASE}_H = \frac{\mathrm{MAE}_H}{\mathrm{Scale}},
+\end{equation}
+where $T$ is the number of training days. MASE compares forecast error with the mean one-day change in the training series; it is not the measured error of a 7-, 14-, or 28-day naive forecast.
+
+\textbf{Aggregation.} Scores are calculated for each model, series, origin, and horizon, then macro-averaged so each window has equal weight in Table~\ref{tab:main-results}. Fifty-six windows have a zero MASE scale: they remain in MAE/RMSE, while 4,480 valid windows contribute to MASE. MASE is therefore less suitable as a standalone comparison in sparse series because tiny one-day training scales can inflate ratios. Interpret it alongside raw-scale errors.
+
+\section{Results}
+\subsection{Model runtimes}
+Table~\ref{tab:runtimes} reports wall-clock time on the author's machine for fitting and generating all 127,008 forecasts per model. The ARIMA time includes its training-only AIC search; Chronos includes pipeline initialization and any first-use checkpoint download. These are machine-specific timings, not general speed benchmarks.
+
+\begin{table}[t]
+\caption{Runtime and forecast output from the model-run notebook.}
+\label{tab:runtimes}
+\centering
+\footnotesize
+\begin{tabular}{lrrr}
+\toprule
+Model & Status & Seconds & Forecast rows\\
+\midrule
+ARIMA & Complete & 453.7 & 127,008\\
+LightGBM & Complete & 60.8 & 127,008\\
+Chronos & Complete & 3,153.6 & 127,008\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Main horizon comparison}
+Table~\ref{tab:main-results} shows LightGBM has the lowest MAE and RMSE at every horizon, as visualized in Figure~\ref{fig:horizon}. Its 7-day MAE (258.7) is 12.3\% below Chronos (295.2) and 40.5\% below ARIMA (434.7). Chronos ranks second on both metrics at all horizons.
+
+\begin{table*}[t]
+\caption{Macro-averaged accuracy by model and horizon. MAE and RMSE are on the dataset's sales scale; MASE is unitless. Each row uses 4,536 windows; 56 have a zero MASE scale and are omitted from MASE only, leaving 4,480 valid windows.}
+\label{tab:main-results}
+\centering
+\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+Model & Horizon (days) & MAE (sales scale) & RMSE (sales scale) & MASE\\
+\midrule
+ARIMA & 7 & 434.7 & 539.1 & \textbf{2.19}\\
+Chronos & 7 & 295.2 & 382.9 & 2.37\\
+LightGBM & 7 & \textbf{258.7} & \textbf{323.9} & 12.36\\
+ARIMA & 14 & 438.3 & 553.4 & \textbf{2.21}\\
+Chronos & 14 & 293.3 & 394.8 & 2.28\\
+LightGBM & 14 & \textbf{262.8} & \textbf{338.2} & 16.80\\
+ARIMA & 28 & 449.9 & 578.5 & \textbf{2.38}\\
+Chronos & 28 & 332.2 & 466.1 & 2.44\\
+LightGBM & 28 & \textbf{307.3} & \textbf{409.2} & 22.62\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{model_horizon_comparison_column.png}
+\caption{LightGBM has the lowest macro-averaged raw-scale errors at all horizons. Read with Table~\ref{tab:main-results}, since MASE gives a materially different ranking.}
+\label{fig:horizon}
+\end{figure}
+
+MASE reverses the ordering: ARIMA is lowest (2.19, 2.21, 2.38), followed by Chronos (approximately 2.37, 2.28, 2.44), while LightGBM is higher (12.36, 16.80, 22.62). The reversal comes almost entirely from sparse series. Averaging window-level MASE by pre-validation sparsity quartile at 28 days, the three models are comparable in Q1--Q3 (mean 1.0--1.3), but in Q4 LightGBM reaches a mean of 89.8 (median 22.0) versus 5.7 for ARIMA and 6.9 for Chronos; Q4 windows contribute 96\% of LightGBM's summed window-level MASE, against 58\% for ARIMA and 69\% for Chronos. Sparse windows divide errors by tiny training one-day scales, and LightGBM's recursive forecasts are relatively the weakest there---consistent with the sparsest-quartile raw-scale results below, where Chronos overtakes LightGBM at 14 and 28 days. MASE is not a same-horizon naive forecast comparison; small training scales can inflate any model's ratio, so interpret it alongside raw-scale errors.
+
+Chronos values are approximate because its sampling process was not explicitly seeded; a rerun can shift its metrics slightly. ARIMA and LightGBM reproduced exactly under the recorded implementation.
+
+Excluding structural closures leaves 7- and 14-day results unchanged. At 28 days, MAE decreases slightly for ARIMA (449.9 to 446.0), Chronos (332.2 to 327.1), and LightGBM (307.3 to 304.1); rankings do not change.
+
+\subsection{Series-level comparisons}
+After averaging across origins per series, LightGBM wins MAE on 201/378 series at 7 days; Chronos leads at 14 and 28 days (195 and 203 series). LightGBM wins RMSE most often at all horizons (239, 208, 202 series). These are descriptive series-level counts, not independent tests.
+
+\subsection{Subgroup results}
+Unlike Table~\ref{tab:main-results}, subgroup MAE pools forecast rows within each group and horizon. Table~\ref{tab:subgroup-counts} lists the forecast-row counts in each subgroup. At 28 days there are 8,918 holiday and 118,090 non-holiday rows. Holiday errors are higher for all models; LightGBM is lowest in both groups (holiday MAE: 568.1, versus 616.5 for ARIMA and 707.6 for Chronos), as shown in Figure~\ref{fig:holiday}. These associations are descriptive, not causal.
+
+\begin{table}[t]
+\caption{Forecast-row counts in each subgroup at the 28-day horizon. Counts are the same for all models.}
+\label{tab:subgroup-counts}
+\centering
+\footnotesize
+\begin{tabular}{llr}
+\toprule
+Subgroup & Group & Forecast rows\\
+\midrule
+Holiday & Yes & 8,918\\
+Holiday & No & 118,090\\
+Promotion & Promoted & 106,287\\
+Promotion & Not promoted & 20,721\\
+Sparsity & Q1 & 31,920\\
+Sparsity & Q2 & 31,584\\
+Sparsity & Q3 & 31,584\\
+Sparsity & Q4 & 31,920\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{holiday_mae_comparison_column.png}
+\caption{Holiday observations are harder to forecast for every model. LightGBM has the lowest MAE in both holiday groups, although the holiday group has far fewer observations.}
+\label{fig:holiday}
+\end{figure}
+
+For promoted rows, LightGBM has the lowest MAE at all horizons. For non-promoted rows, Chronos is lower: 23.5 versus 54.4 for LightGBM at 7 days, and 116.3 versus 158.2 at 28 days (Figure~\ref{fig:promotion}). This is descriptive and does not show that promotions cause the differences.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{promotion_mae_comparison_column.png}
+\caption{LightGBM leads on promoted observations, whereas Chronos has lower MAE on non-promoted observations.}
+\label{fig:promotion}
+\end{figure}
+
+LightGBM has lower MAE in Q1--Q3. In sparsest Q4, LightGBM leads slightly at 7 days (129.9 versus 132.0), but Chronos leads at 14 and 28 days (132.3 versus 145.8; 144.7 versus 177.4), as shown in Figure~\ref{fig:sparsity}. These are raw sales-scale comparisons.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{sparsity_mae_comparison_column.png}
+\caption{LightGBM leads in Q1--Q3, while Chronos has lower long-horizon MAE in the sparsest quartile, Q4.}
+\label{fig:sparsity}
+\end{figure}
+
+\section{Discussion and Conclusion}
+The forecast trace illustrates one series and the horizon chart summarizes aggregate errors. Across the 7-, 14-, and 28-day horizons, LightGBM has the lowest macro-averaged MAE and RMSE and the fastest recorded runtime. Chronos ranks second on aggregate MAE/RMSE, while ARIMA has the weakest raw-scale accuracy but the lowest MASE. The MASE reversal may be amplified by small denominators in sparse series.
+
+Series-level and subgroup comparisons rank the methods differently. Chronos wins MAE on more individual series at 14 and 28 days, LightGBM leads in promoted and holiday observations, and Chronos leads in the sparsest Q4 series at 14 and 28 days. These patterns are descriptive: they compare observed errors and do not establish causality or that promotions or holidays cause model differences.
+
+Limitations are one retailer, seven selected families, historical validation, limited tuning, unequal model inputs, and unseeded Chronos sampling. Subgroup MAE is descriptive and scale-dependent, and the results do not establish performance on other retailers or future market conditions.
+
+Overall, LightGBM is preferable for raw-scale accuracy and runtime when retail features are known. Chronos is competitive for sparse, longer-horizon series; ARIMA is interpretable and has the lowest MASE in this comparison. Future work could add uncertainty intervals and test another retailer.
+
+\appendices
+\section{Reproducibility and AI-use statement}
+The analysis code, notebooks, locked Python dependencies, saved forecasts, metric tables, and figures are provided in the project repository: \url{https://github.com/huydang2006/retail-sales.git}. The documented workflow builds the shared daily panel, runs the forecasting models, evaluates saved forecasts, and generates figures. Raw competition data are not versioned; the repository README documents the source and download procedure.
+
+Generative AI assistance was used to support drafting and editing of project documentation and this manuscript. The author is responsible for reviewing all text, verifying every reported result against the saved metric tables and figures, checking cited sources, and ensuring that no generated claim exceeds the available evidence.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
